@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "web3-agent-skills"
+version = "0.1.0"
+description = "Open-standard Agent Skills (SKILL.md) and zero-dependency MCP server for EVM & Injective Web3 workflows."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "Darkshanu" }]
+keywords = ["mcp", "agent-skills", "web3", "ethereum", "injective", "claude-code", "cursor", "python"]
+dependencies = []
+
+[project.scripts]
+web3-agent-skills = "web3_agent_skills.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
