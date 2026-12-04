@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "web3-agent-skills"
-version = "0.1.0"
+version = "0.2.0"
 description = "Open-standard Agent Skills (SKILL.md) and zero-dependency MCP server for EVM & Injective Web3 workflows."
 readme = "README.md"
 requires-python = ">=3.9"
