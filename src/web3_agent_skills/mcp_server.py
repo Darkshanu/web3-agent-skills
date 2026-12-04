@@ -14,6 +14,7 @@ from .rpc import (
     get_injective_telemetry,
     inspect_erc20_token,
     inspect_evm_wallet,
+    scan_multichain_wallet,
 )
 
 
@@ -106,6 +107,22 @@ TOOLS_SCHEMA = [
         },
     },
     {
+        "name": "scan_multichain_wallet",
+        "description": "Concurrently audit an EVM address across Ethereum, Base, Arbitrum, Optimism, Polygon, and Injective EVM.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "address": {"type": "string", "description": "EVM address (0x...)"},
+                "chains": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Optional subset of chains (ethereum, base, arbitrum, optimism, polygon, injective-evm)",
+                },
+            },
+            "required": ["address"],
+        },
+    },
+    {
         "name": "get_injective_telemetry",
         "description": "Fetch live Injective Mainnet chain ID, latest block height, and optional inj1... account balances.",
         "inputSchema": {
@@ -188,6 +205,12 @@ def handle_mcp_request(msg: Dict[str, Any]) -> Optional[Dict[str, Any]]:
                 )
             elif name == "get_evm_network_stats":
                 out = get_evm_network_stats(rpc_url=rpc)
+            elif name == "scan_multichain_wallet":
+                chains = args.get("chains")
+                out = scan_multichain_wallet(
+                    address=str(args.get("address", "")),
+                    chains=list(chains) if isinstance(chains, list) else None,
+                )
             elif name == "get_injective_telemetry":
                 addr = args.get("address")
                 out = get_injective_telemetry(
