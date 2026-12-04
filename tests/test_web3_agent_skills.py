@@ -26,6 +26,7 @@ from web3_agent_skills.rpc import (  # noqa: E402
     inspect_erc20_token,
     inspect_evm_wallet,
     resolve_rpc_url,
+    scan_multichain_wallet,
     validate_evm_address,
     validate_injective_address,
 )
@@ -92,11 +93,66 @@ class RpcHelpersTests(unittest.TestCase):
         res = check_contract_safety("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48")
         self.assertTrue(res["has_bytecode"])
         self.assertEqual(res["bytecode_bytes"], 4)
+        self.assertTrue(res["is_proxy"])
+        self.assertEqual(res["proxy_type"], "ERC-1967")
         self.assertTrue(res["is_erc1967_proxy"])
         self.assertEqual(
             res["implementation_address"],
             "0x1111111111111111111111111111111111111111",
         )
+
+    @patch("web3_agent_skills.rpc.evm_rpc_call")
+    def test_check_contract_safety_eip1167_minimal_proxy(self, mock_rpc):
+        clone_bytecode = (
+            "0x363d3d373d3d3d363d73"
+            "3333333333333333333333333333333333333333"
+            "5af43d82803e903d91602b57fd5bf3"
+        )
+        mock_rpc.return_value = clone_bytecode
+        res = check_contract_safety("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48")
+        self.assertTrue(res["is_proxy"])
+        self.assertEqual(res["proxy_type"], "EIP-1167-MinimalProxy")
+        self.assertEqual(
+            res["implementation_address"],
+            "0x3333333333333333333333333333333333333333",
+        )
+
+    @patch("web3_agent_skills.rpc.evm_rpc_call")
+    def test_check_contract_safety_erc1967_beacon_proxy(self, mock_rpc):
+        zero_slot = "0x" + ("0" * 64)
+        beacon_slot = "0x0000000000000000000000004444444444444444444444444444444444444444"
+        mock_rpc.side_effect = ["0x60806040", zero_slot, beacon_slot]
+        res = check_contract_safety("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48")
+        self.assertTrue(res["is_proxy"])
+        self.assertEqual(res["proxy_type"], "ERC-1967-Beacon")
+        self.assertEqual(
+            res["implementation_address"],
+            "0x4444444444444444444444444444444444444444",
+        )
+
+    @patch("web3_agent_skills.rpc.inspect_evm_wallet")
+    def test_scan_multichain_wallet(self, mock_inspect):
+        def _fake_inspect(addr, rpc_url):
+            if rpc_url == "base":
+                raise RuntimeError("RPC timeout")
+            return {
+                "address": addr,
+                "account_type": "EOA",
+                "balance_wei": "1000000000000000000",
+                "balance_eth": 1.0,
+                "nonce": 3,
+                "rpc_url": PUBLIC_EVM_RPCS[rpc_url],
+            }
+
+        mock_inspect.side_effect = _fake_inspect
+        res = scan_multichain_wallet(
+            "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
+            chains=["ethereum", "base"],
+        )
+        self.assertEqual(res["chains_scanned"], 2)
+        self.assertEqual(res["chains_succeeded"], 1)
+        self.assertEqual(res["active_chains"], ["ethereum"])
+        self.assertFalse(res["results"][1]["ok"])
 
     @patch("web3_agent_skills.rpc.evm_rpc_call")
     def test_inspect_erc20_token_metadata_and_proxy(self, mock_rpc):
@@ -195,6 +251,7 @@ class McpServerAndCliTests(unittest.TestCase):
                 "inspect_erc20_token",
                 "check_erc20_allowance",
                 "get_evm_network_stats",
+                "scan_multichain_wallet",
                 "get_injective_telemetry",
             },
         )
