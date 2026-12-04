@@ -15,6 +15,7 @@ from .rpc import (
     get_injective_telemetry,
     inspect_erc20_token,
     inspect_evm_wallet,
+    scan_multichain_wallet,
 )
 
 
@@ -62,6 +63,15 @@ def build_parser() -> argparse.ArgumentParser:
         "--rpc", default=DEFAULT_EVM_RPC, help="EVM JSON-RPC URL or chain alias"
     )
 
+    mc_p = sub.add_parser("multichain", help="Scan an EVM wallet across multiple chains")
+    mc_p.add_argument("address", help="EVM address (0x...)")
+    mc_p.add_argument(
+        "--chains",
+        nargs="+",
+        default=None,
+        help="Optional chain aliases (ethereum base arbitrum optimism polygon injective-evm)",
+    )
+
     inj_p = sub.add_parser("injective", help="Fetch live Injective Mainnet telemetry")
     inj_p.add_argument(
         "--address", default=None, help="Optional Injective inj1... address"
@@ -96,6 +106,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             )
         elif args.command == "network":
             result = get_evm_network_stats(rpc_url=args.rpc)
+        elif args.command == "multichain":
+            result = scan_multichain_wallet(args.address, chains=args.chains)
         elif args.command == "injective":
             result = get_injective_telemetry(address=args.address, lcd_url=args.lcd)
         else:
