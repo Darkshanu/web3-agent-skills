@@ -5,6 +5,7 @@ import os
 import re
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Dict, List, Optional
 
 from .abi import decode_abi_string, decode_uint256, encode_call
@@ -25,8 +26,14 @@ DEFAULT_INJECTIVE_LCD = os.environ.get(
 
 EVM_ADDRESS_RE = re.compile(r"^0x[0-9a-fA-F]{40}$")
 INJ_ADDRESS_RE = re.compile(r"^inj1[0-9a-z]{38}$")
+EIP1167_RE = re.compile(
+    r"^0x363d3d373d3d3d363d73([0-9a-fA-F]{40})5af43d82803e903d91602b57fd5bf3$"
+)
 ERC1967_IMPL_SLOT = (
     "0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc"
+)
+ERC1967_BEACON_SLOT = (
+    "0xa3f0ad74e5423aebfd80d3ef4346578335a9a72aeaee59ff6cb3582b35133d50"
 )
 UNLIMITED_ALLOWANCE_THRESHOLD = 1 << 255
 
@@ -162,44 +169,107 @@ def inspect_evm_wallet(
     }
 
 
+def _extract_slot_address(raw_word: Optional[str]) -> Optional[str]:
+    tail = (raw_word or "")[-40:]
+    if len(tail) == 40 and tail != ("0" * 40):
+        return f"0x{tail}"
+    return None
+
+
 def check_contract_safety(
     address: str, rpc_url: str = DEFAULT_EVM_RPC
 ) -> Dict[str, Any]:
-    """Inspect deployed bytecode size and ERC-1967 upgradeable proxy storage slot."""
+    """Inspect deployed bytecode, EIP-1167 minimal clones, and ERC-1967 proxy slots."""
     addr = validate_evm_address(address)
     resolved = resolve_rpc_url(rpc_url)
     code_hex = evm_rpc_call("eth_getCode", [addr, "latest"], rpc_url=resolved)
     has_bytecode = bool(code_hex and code_hex != "0x")
     bytecode_bytes = (len(code_hex) - 2) // 2 if has_bytecode else 0
 
-    impl_raw = "0x" + ("0" * 64)
-    if has_bytecode:
-        impl_raw = evm_rpc_call(
-            "eth_getStorageAt",
-            [addr, ERC1967_IMPL_SLOT, "latest"],
-            rpc_url=resolved,
-        )
+    proxy_type: Optional[str] = None
+    impl_address: Optional[str] = None
+    is_erc1967_proxy = False
 
-    impl_tail = (impl_raw or "")[-40:]
-    is_erc1967_proxy = len(impl_tail) == 40 and impl_tail != ("0" * 40)
-    impl_address = f"0x{impl_tail}" if is_erc1967_proxy else None
+    if has_bytecode:
+        clone_match = EIP1167_RE.match(code_hex or "")
+        if clone_match:
+            proxy_type = "EIP-1167-MinimalProxy"
+            impl_address = f"0x{clone_match.group(1)}"
+        else:
+            impl_raw = evm_rpc_call(
+                "eth_getStorageAt",
+                [addr, ERC1967_IMPL_SLOT, "latest"],
+                rpc_url=resolved,
+            )
+            impl_address = _extract_slot_address(impl_raw)
+            if impl_address:
+                is_erc1967_proxy = True
+                proxy_type = "ERC-1967"
+            else:
+                beacon_raw = evm_rpc_call(
+                    "eth_getStorageAt",
+                    [addr, ERC1967_BEACON_SLOT, "latest"],
+                    rpc_url=resolved,
+                )
+                beacon_address = _extract_slot_address(beacon_raw)
+                if beacon_address:
+                    is_erc1967_proxy = True
+                    proxy_type = "ERC-1967-Beacon"
+                    impl_address = beacon_address
 
     warnings: List[str] = []
     if not has_bytecode:
         warnings.append("Address has no deployed bytecode (EOA or self-destructed).")
-    if is_erc1967_proxy:
+    if proxy_type == "EIP-1167-MinimalProxy":
         warnings.append(
-            "ERC-1967 upgradeable proxy detected; verify implementation ownership and timelock."
+            "EIP-1167 minimal proxy clone detected; audit the target implementation contract."
+        )
+    elif is_erc1967_proxy:
+        warnings.append(
+            f"{proxy_type} upgradeable proxy detected; verify admin ownership and timelock."
         )
 
     return {
         "address": addr,
         "has_bytecode": has_bytecode,
         "bytecode_bytes": bytecode_bytes,
+        "is_proxy": bool(proxy_type),
+        "proxy_type": proxy_type,
         "is_erc1967_proxy": is_erc1967_proxy,
         "implementation_address": impl_address,
         "warnings": warnings,
         "rpc_url": resolved,
+    }
+
+
+def scan_multichain_wallet(
+    address: str, chains: Optional[List[str]] = None
+) -> Dict[str, Any]:
+    """Concurrently audit an EVM address across multiple public EVM networks."""
+    addr = validate_evm_address(address)
+    target_chains = [c.strip().lower() for c in chains] if chains else list(PUBLIC_EVM_RPCS.keys())
+    unknown = [c for c in target_chains if c not in PUBLIC_EVM_RPCS]
+    if unknown:
+        supported = ", ".join(PUBLIC_EVM_RPCS.keys())
+        raise ValueError(f"Unsupported chain alias(es): {', '.join(unknown)}. Supported: {supported}")
+
+    def _probe(chain_name: str) -> Dict[str, Any]:
+        try:
+            data = inspect_evm_wallet(addr, rpc_url=chain_name)
+            return {"chain": chain_name, "ok": True, **data}
+        except Exception as exc:
+            return {"chain": chain_name, "ok": False, "error": str(exc), "rpc_url": PUBLIC_EVM_RPCS[chain_name]}
+
+    with ThreadPoolExecutor(max_workers=max(1, min(6, len(target_chains)))) as pool:
+        results = list(pool.map(_probe, target_chains))
+
+    active = [r["chain"] for r in results if r.get("ok") and (float(r.get("balance_eth", 0)) > 0 or int(r.get("nonce", 0)) > 0)]
+    return {
+        "address": addr,
+        "chains_scanned": len(results),
+        "chains_succeeded": sum(1 for r in results if r.get("ok")),
+        "active_chains": active,
+        "results": results,
     }
 
 
