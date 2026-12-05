@@ -25,9 +25,9 @@ Open-standard **Agent Skills (`SKILL.md`)** + zero-dependency **MCP Server** & *
 
 | Skill | Purpose | MCP Tools |
 |---|---|---|
-| [`evm-wallet-audit`](skills/evm-wallet-audit/SKILL.md) | Audit native ETH balance, nonce, EOA vs Contract status, and live gas telemetry | `inspect_evm_wallet`, `get_evm_network_stats` |
+| [`evm-wallet-audit`](skills/evm-wallet-audit/SKILL.md) | Audit native ETH balance, nonce, EOA vs Contract status, multi-chain balance scans, and live gas telemetry | `inspect_evm_wallet`, `scan_multichain_wallet`, `get_evm_network_stats` |
 | [`erc20-token-safety`](skills/erc20-token-safety/SKILL.md) | Inspect ERC-20 metadata, supply, and flag `UNLIMITED` / `HIGH` spender allowances | `inspect_erc20_token`, `check_erc20_allowance` |
-| [`contract-safety-check`](skills/contract-safety-check/SKILL.md) | Verify deployed bytecode size and ERC-1967 upgradeable proxy implementation slots | `check_contract_safety` |
+| [`contract-safety-check`](skills/contract-safety-check/SKILL.md) | Verify deployed bytecode size, EIP-1167 minimal clones, and ERC-1967 implementation/beacon proxy slots | `check_contract_safety` |
 | [`injective-telemetry`](skills/injective-telemetry/SKILL.md) | Query live Injective Mainnet block height, chain ID, and `inj1...` bank balances | `get_injective_telemetry` |
 
 ---
@@ -130,7 +130,10 @@ python cli.py contract 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48
 # 5. Live EVM chain ID, block number & gas price (supports ethereum, base, arbitrum, optimism, polygon, injective-evm)
 python cli.py network --rpc base
 
-# 6. Live Injective Mainnet telemetry & optional inj1... bank balances
+# 6. Multi-chain EVM wallet scan (concurrent across Ethereum, Base, Arbitrum, Optimism, Polygon & Injective EVM)
+python cli.py multichain 0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045
+
+# 7. Live Injective Mainnet telemetry & optional inj1... bank balances
 python cli.py injective --address inj1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqe2hm49
 ```
 
