@@ -10,11 +10,12 @@ Use this skill whenever the user asks to inspect, verify, or audit an EVM addres
 ## Workflow
 1. **Validate address format:** Ensure the address matches `0x` + 40 hexadecimal characters before calling RPC tools.
 2. **Run read-only wallet inspection:**
-   - If the `web3-agent-skills` MCP server is connected, call `inspect_evm_wallet` and `get_evm_network_stats`.
+   - If the `web3-agent-skills` MCP server is connected, call `inspect_evm_wallet`, `scan_multichain_wallet`, and `get_evm_network_stats`.
    - You can pass a preset chain alias (`ethereum`, `base`, `arbitrum`, `optimism`, `polygon`, `injective-evm`) or a custom `rpc_url`.
    - Otherwise run via CLI:
      ```bash
      python cli.py wallet <0xADDRESS> --rpc ethereum
+     python cli.py multichain <0xADDRESS>
      python cli.py network --rpc ethereum
      ```
 3. **Interpret results clearly:**
